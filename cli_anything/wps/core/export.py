@@ -204,7 +204,15 @@ def export(
     doc = None
     try:
         app = find_wps(doc_type)
-        app.Visible = False  # 后台运行
+        try:
+            app.Visible = False  # 后台运行（WPS 演示不支持隐藏时忽略）
+        except Exception:
+            pass
+        try:
+            # 覆盖已有输出时 WPS 的 SaveAs 会弹确认框，隐藏窗口下会永久挂住。
+            app.DisplayAlerts = False
+        except Exception:
+            pass
 
         doc = create_document(app, doc_type)
         _fill_document(doc, project, doc_type)
@@ -234,6 +242,8 @@ def export(
     except Exception:
         if doc:
             try:
+                if app:
+                    app.DisplayAlerts = False
                 close_document(doc, save=False)
             except Exception:
                 pass
@@ -470,10 +480,12 @@ def _fill_impress(doc, project: Dict[str, Any]) -> None:
         return
 
     for si, slide_data in enumerate(slides):
-        if si == 0:
-            slide = doc.Slides(1)
-        else:
+        # WPS 演示新建的 Presentation 里没有幻灯片，必须显式 Add；
+        # 有现成幻灯片时再复用，避免破坏已有内容。
+        if doc.Slides.Count <= si:
             slide = doc.Slides.Add(si + 1, 2)  # ppLayoutText = 2
+        else:
+            slide = doc.Slides(si + 1)
 
         # 设置标题和内容（通过占位符）
         title = slide_data.get("title", "")
@@ -481,15 +493,14 @@ def _fill_impress(doc, project: Dict[str, Any]) -> None:
 
         for shape in slide.Shapes:
             try:
-                if shape.Type == 14 and title:  # msoPlaceholder = 14
-                    if "Title" in str(shape.PlaceholderFormat.Type):
-                        shape.TextFrame.TextRange.Text = title
+                is_title = False
+                try:
+                    # ppPlaceholderTitle=1 / CenterTitle=3 / VerticalTitle=5
+                    is_title = int(shape.PlaceholderFormat.Type) in (1, 3, 5)
+                except Exception:
+                    pass
+                text = title if is_title else content
+                if text and shape.HasTextFrame:
+                    shape.TextFrame.TextRange.Text = text
             except Exception:
                 pass
-            try:
-                if shape.HasTextFrame and content:
-                    shape.TextFrame.TextRange.Text = content
-            except Exception:
-                pass
-
-

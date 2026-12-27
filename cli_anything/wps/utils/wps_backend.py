@@ -59,7 +59,7 @@ ppSaveAsPowerPoint4 = 3           # .ppt（4.0）
 ppSaveAsPowerPoint3 = 4           # .ppt（3.0）
 ppSaveAsPDF = 32                  # .pdf
 ppSaveAsHTML = 12                 # .html
-ppSaveAsOpenXMLPresentation = 1   # .pptx
+ppSaveAsOpenXMLPresentation = 24  # .pptx（WPS 演示：1 会写出 drs 骨架，24 才是完整 pptx）
 ppSaveAsOpenXMLShow = 36          # .ppsx
 
 # WPS COM ProgID 映射
@@ -267,10 +267,19 @@ def save_as(doc, path: str, doc_type: str = "writer", format_name: str = None):
     fmt_const = formats.get(format_name)
     if fmt_const is None:
         # 格式不在映射表中，尝试直接保存
-        doc.SaveAs2(abs_path)
+        if doc_type in ("writer", "wps") and hasattr(doc, "SaveAs2"):
+            doc.SaveAs2(abs_path)
+        else:
+            doc.SaveAs(abs_path)
         return abs_path
 
-    doc.SaveAs2(abs_path, FileFormat=fmt_const)
+    # WPS Calc 的 Workbook 与 WPS 演示的 Presentation 用 SaveAs；
+    # 演示对象上调用 SaveAs2 会写出不完整的 drs 骨架（实测 6 个条目、无 slide），
+    # 所以这里按文档类型选方法，不按 hasattr 猜。
+    if doc_type in ("writer", "wps") and hasattr(doc, "SaveAs2"):
+        doc.SaveAs2(abs_path, FileFormat=fmt_const)
+    else:
+        doc.SaveAs(abs_path, FileFormat=fmt_const)
     return abs_path
 
 
